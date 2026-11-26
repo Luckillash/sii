@@ -58,7 +58,7 @@ y `whsec_…`).
 ## Servidor MCP (Fase 15)
 
 La misma clave sirve para el [servidor MCP](../02-guias/servidor-mcp.md)
-(`https://boleteame.dev/api/mcp`, todavía sin desplegar), en la misma cabecera
+(`https://boleteame.dev/api/mcp`, en producción desde el 2026-11-26), en la misma cabecera
 `Authorization: Bearer <clave>`. Se autentica con el mismo `autenticar()`, una vez por
 petición y **antes** del protocolo: sin clave o con una inválida, revocada o vencida → HTTP
 401, y con un plan sin API → 403, los dos con el JSON de error de la API y

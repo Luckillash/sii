@@ -12,11 +12,10 @@ source: ["PLAN-SAAS.md Fase 15", "PLAN-SAAS.md D9 y D10", "apps/web/src/app/api/
 > tiene herramienta MCP, o tienes que explicarle a un cliente cómo conectar su agente
 > (Claude Code, Claude Desktop, Cursor…) a Boletéame.
 
-<!-- TODO-MCP: actualizar el estado al cerrar M6 (deploy y humo) y M7 (criterio de aceptación en Production), con fecha y commit. -->
-**Estado (2026-11-26).** Fase 15 con el código de M0–M4 terminado y verificado en local
-(incluido el 401 sin clave contra `next start`), **sin deploy** y sin migraciones. Faltan
-el deploy con humo y la regla del Firewall (M6) y el criterio de aceptación en *Production*
-(M7).
+**Estado (2026-11-26).** Fase 15 desplegada en *Production* (deploy `e76d85a`, `READY`),
+sin migraciones. Humo, regla del Firewall y [criterio de aceptación](#criterio-de-aceptación)
+cumplidos el mismo día. El recorrido se hizo con curl usando el mismo JSON-RPC que envía un
+cliente MCP. Falta probar la conexión desde Claude Code (`claude mcp add …`).
 
 La documentación para los clientes es la sección
 [«Usar con agentes (MCP)»](https://boleteame.dev/docs/api#mcp) de la página pública
@@ -364,10 +363,14 @@ Los dos comandos se verificaron contra `next start` (2026-11-26, el 401 sin clav
 
 - **Firewall de Vercel:** la regla de la Fase 11 cubre solo `/api/v1/`; las herramientas
   llaman a los manejadores en proceso, sin pasar por `/api/v1`, así que el MCP necesita su
-  regla propia para `/api/mcp` (se crea con el OK del usuario, en M6). Igual que en la API,
-  el 429 lo responde Vercel antes de la app: no es una respuesta JSON-RPC y el cliente lo
-  verá como un fallo de transporte.
-  <!-- TODO-MCP: datos de la regla del Firewall para /api/mcp (nombre, ventana, límite por IP) y fecha en que se creó. -->
+  regla propia para `/api/mcp`. **Configurada el 2026-11-26** con el CLI
+  (`vercel firewall rules add` y `vercel firewall publish --confirm-name sii --effects-digest …`):
+  «MCP: límite por IP» (`rule_mcp_limite_por_ip_K3V5qE`), ruta que empieza con `/api/mcp`,
+  `fixed_window` de 60 s, **120 peticiones por IP**, acción `rate_limit` (429). El Firewall
+  quedó con 3 reglas activas. Una petición MCP puede traer varios `tools/call` en un lote
+  JSON-RPC y la regla la cuenta como una sola. Igual que en la API, el 429 lo responde Vercel
+  antes de la app: no es una respuesta JSON-RPC y el cliente lo verá como un fallo de
+  transporte.
 - **Sentry:** ya depura `sk_…`; la etiqueta `api_publica_ruta` vale `MCP <herramienta>`.
 - **Humo (M6):** `/api/mcp` sin clave → 401; `initialize` y `tools/list` con una clave de
   solo lectura (deben salir solo las herramientas de lectura); sin errores de runtime en
@@ -382,6 +385,49 @@ certificación que el SII acepta (EPR) y, al repetir con la misma `clave_idempot
 el mismo documento sin usar otro folio. En la base: un solo documento con esa clave,
 `origen = 'api'` y la operación con `api_key_id`. Limpieza: revocar la clave.
 
-<!-- TODO-MCP: registrar aquí el recorrido de M7 (fecha, deploy, clave, folio, Track ID, verificación en la base y limpieza), como en api-publica.md. -->
+### Recorrido (2026-11-26)
+
+Cumplido en producción con el OK del usuario, contra la certificación del SII (sin folios de
+producción). Deploy `e76d85a`. Organización `servicio`, empresa 20.630.500-2.
+
+1. **Humo sin clave:** `POST /api/mcp` → 401 `no_autenticado` con `WWW-Authenticate: Bearer
+   realm="boleteame"` y `no-store`; `GET` y `DELETE` → 405 con `Allow: POST`.
+2. **Claves:** las creó el usuario en Configuración → API. Las dos son `sk_test_` de la
+   empresa:
+   - «API Key 1», de lectura: `documentos:leer`, `folios:leer` y `envios:leer`;
+   - «API Key 2», para emitir: `documentos:leer`, `documentos:emitir` y `envios:leer`.
+
+   Se leyeron desde archivos con `curl -H @archivo`, sin pasar por la salida de los comandos.
+3. **Lectura (M6):**
+   - `initialize` → 200, con las `instructions` de certificación y de una sola empresa;
+   - `tools/list` → las 5 herramientas de lectura con `readOnlyHint`;
+   - `prompts/list` → `-32601`, porque sin `documentos:emitir` no hay prompt;
+   - `tools/call documentos_emitir` → `isError` con `Tool documentos_emitir not found`;
+   - `folios_obtener` → CAF 39 de certificación 41–45 con `siguiente_folio` 44.
+
+   Con la clave para emitir, `tools/list` → las 6 herramientas de sus alcances.
+4. **Ensayo:** `documentos_emitir` con `ensayo: true` y la clave
+   `criterio-fase15-20261126-01`. Devolvió el folio previsto 44 y un total de $1.190, sin
+   usar el folio. El usuario confirmó el resumen.
+5. **Emisión:** a las 22:09:54 UTC. Boleta 39, folio 44, `enviado`, Track ID 34510506, REC,
+   en unos 16 s.
+6. **Repetición:** con la misma clave y el mismo cuerpo devolvió el mismo documento y folio,
+   con el aviso «Respuesta repetida…». La misma clave con otro cuerpo dio `isError` con
+   `idempotencia_conflicto`.
+7. **En la base:**
+   - 1 documento con esa clave, con `origen = 'api'` y `creado_por` nulo;
+   - 1 operación `emitir` `ok`, con `api_key_id` («API Key 2») y `usuario_id` nulo;
+   - `api_idempotencia` `terminada` con 201;
+   - CAF con `siguiente_folio = 45`, sin folios anulados.
+8. **Más lecturas:**
+   - `envios_obtener` → OK;
+   - `documentos_descargar` `xml` → 5123 bytes de texto con la línea;
+   - `pdf_carta` → recurso embebido `application/pdf` de 43.214 bytes, que empieza con `%PDF-`;
+   - `documentos_listar` filtrado por `clave_idempotencia` → 1 resultado.
+9. **Seguimiento:** la boleta quedó `aceptado` a las 22:15 UTC, con el envío en EPR
+   (1 aceptado, 0 rechazos, 0 reparos). Se vio por `documentos_obtener`.
+10. Sin errores de runtime en Vercel.
+11. **Limpieza:** se borraron los archivos con las claves. Las dos claves las revoca el
+    usuario en Configuración → API. Queda 1 folio 39 de certificación (el 45).
 
 Trampas de la fase en [trampas conocidas](../07-referencia/trampas-conocidas.md#servidor-mcp-fase-15).

@@ -19,7 +19,7 @@ con el límite por IP en `/api/v1/*`; criterio de aceptación **cumplido** el 20
 |---|---|---|---|
 | **API REST** `https://boleteame.dev/api/v1` | Emitir boletas (de a una o en lote), listarlas, descargar XML y PDF, ver folios y pedirlos, ver envíos | El sistema del cliente, de servidor a servidor, con una API key | [API keys](api-keys.md), [guía](../02-guias/api-publica.md), página pública `/docs/api` |
 | **Webhooks** | Enterarse sin consultar: el SII aceptó o rechazó una boleta, un envío quedó incierto, quedan pocos folios, avanza la certificación | Una URL https pública del cliente; firma HMAC-SHA256 | [webhooks](webhooks.md) |
-| **Servidor MCP** `https://boleteame.dev/api/mcp` (Fase 15, en desarrollo) | Que el agente del cliente (Claude Code, Claude Desktop, Cursor…) emita y consulte boletas: las operaciones de la API como herramientas | El agente del cliente, con la misma API key (`Authorization: Bearer`) | [servidor MCP](../02-guias/servidor-mcp.md), sección «Usar con agentes (MCP)» de `/docs/api` |
+| **Servidor MCP** `https://boleteame.dev/api/mcp` (Fase 15) | Que el agente del cliente (Claude Code, Claude Desktop, Cursor…) emita y consulte boletas: las operaciones de la API como herramientas | El agente del cliente, con la misma API key (`Authorization: Bearer`) | [servidor MCP](../02-guias/servidor-mcp.md), sección «Usar con agentes (MCP)» de `/docs/api` |
 | **OpenAPI 3.1** `/api/v1/openapi.json` | Generar clientes, importar en Postman o similares | Público | `lib/openapi-v1.ts` |
 | Realtime y Storage | El panel en vivo y los archivos XML/PDF | Solo la app (sesión del usuario) | [Realtime y Storage](realtime-y-storage.md) |
 
@@ -43,6 +43,5 @@ Con un agente, el paso 2 lo hace el agente por el [servidor MCP](../02-guias/ser
 `documentos_emitir` con `ensayo`, confirmación del usuario y emisión con la misma
 `clave_idempotencia`. El MCP es otra puerta a la misma API: mismos alcances, idempotencia,
 errores y plan. Sin OAuth por ahora (D9), así que no aparece como conector en claude.ai.
-<!-- TODO-MCP: quitar «en desarrollo» de la tabla cuando la Fase 15 esté desplegada. -->
 
 Cliente de ejemplo: `scripts/ejemplo-api/` ([ejemplos de código](../07-referencia/ejemplos-de-codigo.md)).

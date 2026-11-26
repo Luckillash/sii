@@ -1012,8 +1012,18 @@ Avance:
 - [x] M3 — Lote y descargas: el XML se decodifica como latin1 exacto (no con `TextDecoder`, que usa windows-1252). El PDF va como recurso embebido en base64. El tope es de 512 KB, medido también en streaming, y al pasarlo responde `archivo_muy_grande` con la ruta REST. También quedaron hechos los dos opcionales del punto 6: el recurso `boleteame://openapi` y el prompt `emitir_boleta` (solo con `documentos:emitir`).
 - [x] M4 — Verificación local: typecheck, Biome (`pnpm lint`) y `pnpm build` en verde (`ƒ /api/mcp`); 1919 pruebas pasan, 57 de ellas nuevas. Contra `next start` (curl e Inspector CLI `0.17.2`): sin clave → 401 `no_autenticado`; clave mal formada → 401 sin consultar la base; `Basic` → 401; GET, DELETE y PUT → 405. No se probaron en local `initialize` ni `tools/*` con una clave real, porque `.env.local` apunta a la base de producción; quedan para M6.
 - [x] M5 — Documentación (2026-11-26): guía `02-guias/servidor-mcp.md` y sección «Usar con agentes (MCP)» en `/docs/api` (Claude Code, Claude Desktop con `mcp-remote` y Cursor; la e2e con axe pasa 3 de 3). También referencias en `overview.md`, `api-keys.md`, `README.md` y 20 trampas en `trampas-conocidas.md`. El catálogo y el tope de 512 KB están repetidos a propósito en la página pública, porque `server/mcp/` es `server-only`. Quedan marcados como `TODO-MCP` los datos de M6/M7: estado, regla del Firewall, recorrido de M7, quitar «en desarrollo» de `overview.md` y cómo reacciona Claude Code ante el 401. Falta comprobar los flags `--transport http --header` del comando del Inspector en la guía.
-- [ ] M6 — Deploy a *Production* y humo: `/api/mcp` sin clave → 401; `initialize` y `tools/list` con una clave de solo lectura; regla del Firewall para `/api/mcp` (con el OK del usuario); sin errores de runtime en Vercel.
-- [ ] M7 — Criterio de aceptación en *Production* (con el OK del usuario en cada paso que deja huella): clave de prueba, emisión de certificación por el MCP, repetición idempotente, verificación en la base (un solo documento, `origen = api`, operación con `api_key_id`) y limpieza (clave revocada).
+- [x] M6 — Deploy y humo (2026-11-26, `e76d85a` READY).
+  - Sin clave → 401 con `WWW-Authenticate`; GET y DELETE → 405.
+  - Con una clave de solo lectura: `initialize` → 200 y `tools/list` → las 5 herramientas de lectura; `documentos_emitir` → `not found`. Con la clave para emitir, las 6 de sus alcances.
+  - Regla del Firewall «MCP: límite por IP» (`rule_mcp_limite_por_ip_K3V5qE`): `/api/mcp`, 120 peticiones por IP cada 60 s con `fixed_window`, `rate_limit`. Creada con el CLI; quedan 3 reglas activas.
+  - Sin errores de runtime.
+- [x] M7 — Criterio de aceptación en *Production* (2026-11-26, con el OK del usuario). Recorrido completo en `02-guias/servidor-mcp.md#recorrido-2026-11-26`.
+  - Ensayo, luego emisión por `documentos_emitir`: boleta 39 de certificación folio 44, Track ID 34510506, **EPR y `aceptado`**.
+  - La repetición con la misma `clave_idempotencia` devolvió el mismo documento y folio («Respuesta repetida»); con otro cuerpo dio `idempotencia_conflicto`.
+  - En la base: 1 documento con `origen = 'api'`, la operación `emitir` con `api_key_id` y `usuario_id` nulo, `api_idempotencia` `terminada` 201 y `siguiente_folio = 45`.
+  - Descargas XML y PDF, `envios_obtener` y el listado por clave, todo OK.
+  - Hecho con curl usando el mismo JSON-RPC de un cliente MCP. Pendiente: conectarlo desde Claude Code con `claude mcp add` y ver cómo reacciona al 401.
+- [ ] Revocar «API Key 1» y «API Key 2» (claves de prueba de M6/M7) en `/servicio/configuracion/api`. Lo hace el usuario.
 
 ### Fase 14 — Facturas y demás DTE (posterior al lanzamiento)
 
