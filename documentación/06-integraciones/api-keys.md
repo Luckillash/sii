@@ -1,8 +1,8 @@
 ---
 title: "API keys de la API pública"
 description: "Alcances, ambiente por prefijo, empresa, expiración, revocación, verificación por hash (autenticar_api_key) e idempotencia."
-keywords: [API key, api_keys, crear_api_key, autenticar_api_key, sk_test_, sk_live_, prefijo, clave_hash, sha256, alcances, ALCANCES_OFRECIDOS, certificacion:gestionar, empresa_id, expira_en, revocada_en, ultimo_uso_en, plan_sin_api, Idempotency-Key, api_idempotencia, Fase 11]
-related: ["03-api-reference/rpc-integraciones.md", "02-guias/api-publica.md", "06-integraciones/overview.md", "01-fundamentos/ambientes-y-credenciales.md"]
+keywords: [API key, api_keys, crear_api_key, autenticar_api_key, sk_test_, sk_live_, prefijo, clave_hash, sha256, alcances, ALCANCES_OFRECIDOS, certificacion:gestionar, empresa_id, expira_en, revocada_en, ultimo_uso_en, plan_sin_api, Idempotency-Key, api_idempotencia, Fase 11, MCP, /api/mcp, clave_idempotencia, Fase 15]
+related: ["03-api-reference/rpc-integraciones.md", "02-guias/api-publica.md", "02-guias/servidor-mcp.md", "06-integraciones/overview.md", "01-fundamentos/ambientes-y-credenciales.md"]
 source: ["supabase_saas_sii.sql §14", "supabase/migrations/0018_api_webhooks.sql", "apps/web/src/lib/api-publica.ts", "apps/web/src/server/api-publica/autenticacion.ts", "apps/web/src/app/[org]/configuracion/api/"]
 ---
 
@@ -55,6 +55,27 @@ No se borran: `operaciones_sii.api_key_id` las referencia para la auditoría.
 La clave nunca va a logs ni a Sentry (`lib/sentry/depurar.ts` reemplaza `sk_(test|live)_…`
 y `whsec_…`).
 
+## Servidor MCP (Fase 15)
+
+La misma clave sirve para el [servidor MCP](../02-guias/servidor-mcp.md)
+(`https://boleteame.dev/api/mcp`, todavía sin desplegar), en la misma cabecera
+`Authorization: Bearer <clave>`. Se autentica con el mismo `autenticar()`, una vez por
+petición y **antes** del protocolo: sin clave o con una inválida, revocada o vencida → HTTP
+401, y con un plan sin API → 403, los dos con el JSON de error de la API y
+`WWW-Authenticate: Bearer realm="boleteame"` (en `/api/v1` esa cabecera solo va en los 401).
+Después:
+
+- el prefijo fija el ambiente igual que en la API (`sk_live_` emite boletas reales);
+- los alcances deciden qué herramientas aparecen en `tools/list`: una clave sin
+  `documentos:emitir` no ve `documentos_emitir`. Para que un agente solo consulte, basta una
+  clave con alcances de lectura;
+- lo emitido queda con `origen = 'api'` y `api_key_id`, como por la API (D10);
+- revocar la clave corta también el MCP en la siguiente petición.
+
+La clave queda escrita en la configuración del cliente MCP (`~/.claude.json`, `.mcp.json`,
+`claude_desktop_config.json`, `.cursor/mcp.json`): conviene pasarla por variable de entorno y
+no versionarla nunca. OAuth (conectores de claude.ai) queda para después (D9).
+
 ## Idempotencia
 
 `POST /documentos` y `POST /documentos/lote` exigen `Idempotency-Key` (1 a 200 caracteres
@@ -62,4 +83,6 @@ ASCII visibles); `POST /folios/solicitudes` la exige con `nivel = timbrar`. La r
 una petición terminada se guarda en `api_idempotencia` y se repite tal cual con
 `Idempotent-Replayed: true`; la misma clave con otro cuerpo da `422 idempotencia_conflicto`
 y, mientras la primera sigue en curso, `409 idempotencia_en_curso`. Algoritmo completo en
-la [guía](../02-guias/api-publica.md#idempotencia).
+la [guía](../02-guias/api-publica.md#idempotencia). En el servidor MCP la clave va en el
+argumento `clave_idempotencia` (obligatorio en `documentos_emitir`) y se traduce a la misma
+cabecera ([MCP](../02-guias/servidor-mcp.md#idempotencia)).

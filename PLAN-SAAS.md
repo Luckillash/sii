@@ -34,6 +34,7 @@ Valores de la columna Estado: **Listo**, **En parte** o Pendiente. Se actualiza 
 | 11. API pública y webhooks | **Listo** | **Criterio de aceptación cumplido** (2026-11-19, en *Production*): con `servicio` en el plan API, `scripts/ejemplo-api/emitir.mjs` emitió por la API la boleta 39 folio 43 (201, Track ID 34120364), la repetición con la misma `Idempotency-Key` devolvió el mismo documento con `Idempotent-Replayed: true` sin usar otro folio, y el receptor de ejemplo (túnel `cloudflared`) recibió `documento.aceptado` con firma válida cuando el SII dio EPR. 2026-11-19: código. `/api/v1/*` (claves por SHA-256 con `autenticar_api_key`, alcances, ambiente por prefijo, idempotencia con `api_idempotencia`, emisión con `emitirDocumento` y `origen = api`, lote de hasta 25 emisiones independientes, folios con revisión obligatoria en producción, XML/PDF por stream), entrega de webhooks `/api/cron/webhooks` (HMAC-SHA256 `Boleteame-Firma`, SSRF con `lookup` fijado, *backoff* de 1 min a 24 h, descartada tras 8), Configuración → API y Webhooks, OpenAPI 3.1 en `/api/v1/openapi.json`, `/docs/api` y cliente de ejemplo `scripts/ejemplo-api/`. Migraciones `0018_api_webhooks` y `0019_cron_webhooks` escritas y probadas en PGlite (23/23, 39/39, 8/9). Typecheck, Vitest de la app 1597 (+1 omitida), correos 67, Biome, stylelint y build en verde; revisión de código con 8 hallazgos medios o bajos, todos corregidos. `0018` **aplicada** el 2026-11-19 (23/23, simulación 39/39), deploy `169e2e5` verificado y `0019` **aplicada** (9/9, cron corriendo cada minuto) y regla del Firewall de Vercel para `/api/v1/*` (120 por minuto por IP) |
 | 12. Sitio público | **Listo** | **Criterio de aceptación cumplido** (2026-11-19, en *Production*, deploy `fb0f6cf`): axe sin violaciones en claro, oscuro y móvil en las 6 páginas públicas (`e2e/sitio-publico.spec.ts` 71 pasan), precios de la landing iguales a `planes`, y un mensaje real de `/contacto` llegó al buzón de `CORREO_CONTACTO` con Turnstile verificado en el servidor, sin errores en Vercel ni Sentry. Regla de *rate limit* del Firewall para las Server Actions (POST con `Next-Action`, 60 por minuto por IP) publicada el mismo día. Datos del titular cargados en `lib/legal.ts`. **Pendiente fuera del criterio:** la revisión legal de términos y privacidad antes del lanzamiento (puntos en `documentación/07-referencia/revision-legal.md`). Código listo y verificado en local (landing con precios de `planes`, layout público, `/ayuda`, `/estado`, `/contacto` con Turnstile y Resend, `/legal/terminos` y `/legal/privacidad`, SEO; typecheck, Vitest de la app 1767 +1 omitida, correos 77, Biome, stylelint, build y `e2e/sitio-publico.spec.ts` 71 en verde; revisión de código corregida); sin migraciones. `CORREO_CONTACTO` cargada en Vercel |
 | 13. Endurecimiento y lanzamiento | **En parte** | 2026-11-20: deploy `c619a1a` verificado en *Production* (cabeceras, humo sin sesión, sin violaciones de CSP en las páginas públicas) y `0020_endurecimiento` aplicada (verificación 9/9). 2026-11-19: Revisión de seguridad de la app (`server-only` en todo `server/` con prueba, `getUser()` en equipo, plan y «marcar revisada», `service_role` auditado con pruebas, cabeceras con CSP en *Report-Only*); simulación RLS por tabla `rls-fase13-acceso-por-tabla.sql` 52/52 en producción; migración `0020_endurecimiento` escrita y probada con `rollback` (sin aplicar); e2e del flujo crítico con SII falso en verde (destapó y arregló un bug de `descargarSet`); runbooks, respaldo (**PITR apagado**), observabilidad (alertas por crear) y checklist de lanzamiento redactados. 2026-11-20: navegación con sesión sin violaciones y CSP en *enforce* con reportes por `/api/csp`, desplegada (`ed5df22`) y verificada; clave HS256 legada revocada sin incidentes. Faltan: alertas de Sentry, PITR y restauración probada, revocar la HS256, Flow a producción, boleta propia por cobro, revisión legal y el piloto |
+| 15. Servidor MCP | Pendiente | Se desarrolla **ahora**, antes de la 14 (lleva el 15 para no renumerar las referencias a la Fase 14). 2026-11-26: plan escrito; MCP remoto en `/api/mcp` sobre la API `/api/v1` de la Fase 11 |
 | 14. Facturas y demás DTE (posterior) | Pendiente | Requiere extender la librería (ver §1) |
 
 ---
@@ -921,6 +922,99 @@ Avance:
   - Sin errores de runtime en Vercel. No hizo falta volver a *Report-Only*.
 - [ ] Lanzamiento: Flow a producción (y cancelar la suscripción sandbox de `servicio`), boleta propia por cada cobro, cambio de tarjeta, revisión legal y piloto (empresa de `certificacion-node` con CAF de producción tipo 39 y luego 3–5 clientes durante dos semanas).
 
+### Fase 15 — Servidor MCP (se desarrolla ahora, antes de la 14)
+
+Un servidor MCP **remoto** para los clientes de Boletéame: el agente de un cliente (Claude
+Code, Claude Desktop, Cursor…) emite y consulta boletas con su API key. No es un MCP de
+operación interna (para eso están los MCP `sii`, `supabase` y `vercel` del repo).
+
+**Principio:** el MCP es otra puerta a la **misma** API `/api/v1`, no otra lógica. Cada
+herramienta llama en proceso a los manejadores de `server/api-publica/` (`manejarEmision`,
+`manejarListado`, `manejarDocumento`, `manejarArchivo`, `manejarFolios`,
+`manejarSolicitudFolios`, `manejarEnvio`, `manejarLote`) a través de `manejarApi`, y hereda sin duplicar
+autenticación por clave (`sk_test_`/`sk_live_`, plan con `incluye_api`), alcances,
+idempotencia (`api_idempotencia`), aislamiento por organización, empresa y ambiente,
+`CODIGOS_ERROR` y etiquetas de Sentry. Sin migraciones.
+
+1. **Transporte:** Streamable HTTP **sin estado** en `app/api/mcp/route.ts` (solo `POST`;
+   `GET` y `DELETE` → 405), con `McpServer` y `WebStandardStreamableHTTPServerTransport` de
+   `@modelcontextprotocol/sdk` (dependencia directa de `web`, fijada en `1.32.2`, que ya está
+   en el lockfile con `zod@4.6.7`), `sessionIdGenerator: undefined` y
+   `enableJsonResponse: true`: sin sesiones ni SSE largo, que no calzan con Vercel Functions.
+   `runtime = 'nodejs'`, `dynamic = 'force-dynamic'`, `maxDuration = 60`,
+   `Cache-Control: no-store`, sin CORS. `/api` ya es prefijo público en `lib/rutas.ts`.
+   Antes de escribir el route, leer en `node_modules/next/dist/docs/` lo que cambia en los
+   route handlers de Next 16 (`apps/web/AGENTS.md`).
+2. **Autenticación:** `Authorization: Bearer sk_…` con el mismo `autenticar()` de la
+   Fase 11. Sin clave o con una inválida, revocada, vencida o con plan sin API → HTTP 401/403
+   con `WWW-Authenticate: Bearer` **antes** de entrar al protocolo. El route autentica una
+   vez y pasa a `manejarApi` un `repo` con `autenticar` memorizado para esa petición
+   (`dependencias.repo` ya es inyectable): sin una segunda RPC por `tools/call`. OAuth 2.1
+   (conectores de claude.ai) queda fuera de la fase (D9).
+3. **Adaptador** (`server/mcp/adaptador.ts`): convierte una llamada de herramienta en un
+   `Request` interno a la ruta de `/api/v1` equivalente (método, consulta, cuerpo,
+   `Idempotency-Key` y la cabecera `Authorization` original), llama a `manejarApi` con la
+   `ruta` `MCP <herramienta>` para Sentry y convierte la `Response`: 2xx →
+   `structuredContent` + el JSON como texto; error → `isError: true` con
+   `structuredContent: { error: { codigo, mensaje, campos? } }` (el modelo corrige con
+   `campos`); 202 incierto → resultado no error con el aviso explícito. El 409
+   `idempotencia_en_curso` lleva en el mensaje que se reintente en 5 s con la misma clave.
+4. **Herramientas** (paridad con `/api/v1`; `tools/list` muestra solo las que permiten los
+   alcances de la clave; `inputSchema` desde `server/api-publica/esquemas.ts`):
+
+   | Herramienta | Ruta equivalente | Alcance | Anotaciones |
+   |---|---|---|---|
+   | `documentos_listar` | `GET /documentos` | `documentos:leer` | `readOnlyHint` |
+   | `documentos_obtener` | `GET /documentos/{id}` | `documentos:leer` | `readOnlyHint` |
+   | `documentos_descargar` (`formato`: `xml`, `pdf_carta`, `pdf_rollo`) | `GET /documentos/{id}/xml\|pdf` | `documentos:leer` | `readOnlyHint`; el XML se pasa de ISO-8859-1 a texto, el PDF va como recurso embebido en base64, con tope de bytes |
+   | `documentos_emitir` (`clave_idempotencia` obligatoria, `ensayo`) | `POST /documentos` | `documentos:emitir` | `destructiveHint`, `idempotentHint` |
+   | `documentos_emitir_lote` | `POST /documentos/lote` | `documentos:emitir` | `destructiveHint`; route con `maxDuration = 300` |
+   | `folios_obtener` | `GET /folios` | `folios:leer` | `readOnlyHint` |
+   | `folios_solicitar` (`nivel`, `clave_idempotencia` con `timbrar`, `revision_id`) | `POST /folios/solicitudes` | `folios:solicitar` | `destructiveHint` con `timbrar` |
+   | `envios_obtener` | `GET /envios/{id}` | `envios:leer` | `readOnlyHint` |
+
+   Las descripciones de las destructivas dicen: primero `ensayo` (o `nivel: revision`),
+   mostrar el resumen y pedir confirmación al usuario; ante un incierto, reintentar con **la
+   misma** `clave_idempotencia`, nunca con otra.
+5. **`instructions` del servidor:** el ambiente lo fija la clave (`sk_test_` certificación,
+   `sk_live_` producción); estados del documento y qué es «Por verificar»; montos en CLP;
+   no reintentar una emisión con otra clave; enlace a `/docs/api`.
+6. **Opcional al final de la fase:** recurso `boleteame://openapi` (el objeto de
+   `lib/openapi-v1.ts`) y prompt `emitir_boleta`.
+7. **Producción:** regla del Firewall de Vercel para `/api/mcp` (la de la Fase 11 solo cubre
+   `/api/v1/`), con el OK del usuario. Sentry ya depura `sk_…`.
+8. **Documentación:** guía nueva `documentación/02-guias/servidor-mcp.md`; sección «Usar con
+   agentes (MCP)» en `/docs/api` (Claude Code, Claude Desktop y Cursor); referencias en
+   `06-integraciones/overview.md`, `api-keys.md`, `07-referencia/trampas-conocidas.md` y
+   `README.md` de `documentación/`.
+
+**Criterio:** desde Claude Code, con
+`claude mcp add --transport http boleteame https://boleteame.dev/api/mcp --header "Authorization: Bearer sk_test_…"`,
+el agente ve solo las herramientas de los alcances de la clave, emite por el MCP una boleta
+de certificación que el SII acepta (EPR) y, al repetir con la misma `clave_idempotencia`,
+recibe el mismo documento sin usar otro folio.
+
+Avance:
+
+- [x] M0 — Base (2026-11-26): `@modelcontextprotocol/sdk` `1.32.2` exacta en `web`, con la misma resolución que la CLI y la misma instancia de `zod@4.6.7`. `server/mcp/` tiene `index.ts` (`manejarMcp`, `memorizarAutenticacion`), `servidor.ts`, `herramientas.ts` y `adaptador.ts`, todos con `server-only`, más `app/api/mcp/route.ts`.
+  - El route autentica una vez antes del protocolo. Un `Proxy` sobre el repo memoriza `autenticar`, y una prueba confirma una sola RPC con varios `tools/call` en un lote JSON-RPC.
+  - 401 y 403 llevan `WWW-Authenticate`, también `plan_sin_api`, a diferencia de `/api/v1`. GET y DELETE responden 405 con `Allow: POST`.
+  - El cuerpo JSON-RPC tiene un tope de 512 KB, el doble del de la API.
+  - Las herramientas que la clave no permite ni se registran.
+  - Desviación: **`maxDuration = 300`** y no 60, porque el mismo route atiende el lote (presupuesto de 200 s) y `folios_solicitar`, cuya ruta ya usa 300. El punto 1 y la fila del lote se contradecían.
+- [x] M1 — Lectura: `documentos_listar`, `documentos_obtener`, `folios_obtener` y `envios_obtener`. En las lecturas no hay parámetro de ambiente, así que un recurso de otro ambiente da `no_encontrado`; `ambiente_no_coincide` se prueba en las escrituras.
+- [x] M2 — Escritura: `documentos_emitir` y `folios_solicitar`, con los mismos esquemas estrictos de `esquemas.ts` más `clave_idempotencia` y `ensayo`.
+  - El ensayo no ocupa la clave.
+  - El 202 incierto no es error y avisa de no reemitir con otra clave.
+  - `idempotencia_en_curso` usa el `Retry-After` de la API: 5 s en una emisión, 30 s en lote y folios.
+  - Los mensajes dicen `clave_idempotencia` en vez de `Idempotency-Key`.
+  - Límite del SDK: un argumento de tipo incorrecto o desconocido lo rechaza el SDK con su propio `isError` en texto, sin `structuredContent`. Las reglas de fondo sí vuelven con `campos`.
+- [x] M3 — Lote y descargas: el XML se decodifica como latin1 exacto (no con `TextDecoder`, que usa windows-1252). El PDF va como recurso embebido en base64. El tope es de 512 KB, medido también en streaming, y al pasarlo responde `archivo_muy_grande` con la ruta REST. También quedaron hechos los dos opcionales del punto 6: el recurso `boleteame://openapi` y el prompt `emitir_boleta` (solo con `documentos:emitir`).
+- [x] M4 — Verificación local: typecheck, Biome (`pnpm lint`) y `pnpm build` en verde (`ƒ /api/mcp`); 1919 pruebas pasan, 57 de ellas nuevas. Contra `next start` (curl e Inspector CLI `0.17.2`): sin clave → 401 `no_autenticado`; clave mal formada → 401 sin consultar la base; `Basic` → 401; GET, DELETE y PUT → 405. No se probaron en local `initialize` ni `tools/*` con una clave real, porque `.env.local` apunta a la base de producción; quedan para M6.
+- [x] M5 — Documentación (2026-11-26): guía `02-guias/servidor-mcp.md` y sección «Usar con agentes (MCP)» en `/docs/api` (Claude Code, Claude Desktop con `mcp-remote` y Cursor; la e2e con axe pasa 3 de 3). También referencias en `overview.md`, `api-keys.md`, `README.md` y 20 trampas en `trampas-conocidas.md`. El catálogo y el tope de 512 KB están repetidos a propósito en la página pública, porque `server/mcp/` es `server-only`. Quedan marcados como `TODO-MCP` los datos de M6/M7: estado, regla del Firewall, recorrido de M7, quitar «en desarrollo» de `overview.md` y cómo reacciona Claude Code ante el 401. Falta comprobar los flags `--transport http --header` del comando del Inspector en la guía.
+- [ ] M6 — Deploy a *Production* y humo: `/api/mcp` sin clave → 401; `initialize` y `tools/list` con una clave de solo lectura; regla del Firewall para `/api/mcp` (con el OK del usuario); sin errores de runtime en Vercel.
+- [ ] M7 — Criterio de aceptación en *Production* (con el OK del usuario en cada paso que deja huella): clave de prueba, emisión de certificación por el MCP, repetición idempotente, verificación en la base (un solo documento, `origen = api`, operación con `api_key_id`) y limpieza (clave revocada).
+
 ### Fase 14 — Facturas y demás DTE (posterior al lanzamiento)
 
 Lo que las plantillas muestran y la librería todavía no hace (H1–H3). Requiere un plan
@@ -960,6 +1054,8 @@ certificación. **Ese plan es `certificacion-node/PLAN-FACTURAS.md`** (2026-11-1
 | D6 | Dominio | Sitio público y app en el mismo dominio (`/` y `/[org]`) para compartir sesión y simplificar; subdominio si se separa el marketing. **Dominio asignado el 2026-11-12: `boleteame.dev`** |
 | D7 | Canal de envío por defecto | REST para emisión (pangal/rahue); SOAP DTEUpload como respaldo configurable por empresa |
 | D8 | Nombre del producto | **Decidido el 2026-11-12:** el nombre comercial es «Boletéame» (antes «Timbre»), en línea con el dominio `boleteame.dev`. Todo texto visible (UI, títulos, correos, plantillas de Auth, design system) dice «Boletéame»; en identificadores donde la tilde no cabe (namespace JS, carpetas) se escribe `boleteame`. Por detrás, los servicios y paquetes se llaman `sii` / `SII` (paquete raíz `sii`, `@sii/correos`, `project_id` de Supabase `sii`). «timbre» en minúscula sigue siendo el término del SII (timbre electrónico, TED) y no se renombra. **Fuera del repo, hecho el 2026-11-12:** `CORREO_REMITENTE` en Vercel, remitente SMTP y las 6 plantillas de Supabase Auth, el artifact del design system (título, textos, portada y `window.Boleteame`) y el de plantillas (textos de las 6 pantallas, título del lienzo y design system reinstalado en `ds/boleteame/`). El proyecto de Vercel se renombró de `timbre` a `sii` (2026-11-12; Vercel no admite mayúsculas). También el proyecto de Sentry, de `timbre-web` a `sii-web` (mismo ID y DSN; `SENTRY_PROJECT=sii-web` en Vercel *Production* y `.env.local`). Solo queda con el nombre anterior, a propósito, el dominio `timbre-livid.vercel.app`, que desde el 2026-11-13 redirige con 308 a `boleteame.dev` |
+| D9 | Autenticación del servidor MCP (Fase 15) | **API key por `Authorization: Bearer`** en la Fase 15: funciona ya con Claude Code, Claude Desktop y Cursor, sin migraciones. OAuth 2.1 (necesario para aparecer como conector en claude.ai) después, con su propio diseño: servidor de autorización (Supabase Auth o propio) y mapeo de usuario y organización a alcances |
+| D10 | ¿Distinguir lo emitido por el MCP? | **No por ahora:** `origen = 'api'` y `api_key_id`, igual que la API; Sentry lo distingue por la etiqueta `api_publica_ruta` `MCP <herramienta>`. Un `origen 'mcp'` exige migrar el check de `documentos.origen`. El MCP sigue al plan API (`incluye_api`); venderlo aparte necesitaría otra columna en `planes` |
 
 ---
 
@@ -977,3 +1073,5 @@ certificación. **Ese plan es `certificacion-node/PLAN-FACTURAS.md`** (2026-11-1
 | Cambios del portal del SII (GWT, formularios `of_*`) | `verificar_portal` antes de operar; alertas de código 7; la librería tiene pruebas de paridad para ajustar rápido |
 | Una sola base (producción) para desarrollo y *Production*: un error de desarrollo o una migración mala toca datos reales | Migraciones aditivas con `db push --dry-run` y respaldo previo; verificación de solo lectura después; pruebas de escritura solo dentro de `begin … rollback`; organizaciones de prueba identificadas y borradas al terminar; PITR (Fase 13) |
 | Expectativa de factura por las plantillas | Ocultar lo no soportado y textos del sitio honestos sobre el alcance |
+| Un cliente MCP corta la llamada antes de que termine una emisión (hasta 45 s) o un lote (hasta 200 s) | La emisión es idempotente: repetir con la misma `clave_idempotencia` devuelve el resultado o retoma el borrador, y el lote completa lo `pendiente`; las descripciones de las herramientas lo dicen |
+| Un agente emite boletas reales sin que el usuario lo pida | Herramientas destructivas anotadas con `destructiveHint`, descripciones que piden `ensayo` y confirmación, alcances mínimos por clave (una de solo lectura no ve `documentos_emitir`) y `sk_test_` para probar |

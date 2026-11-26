@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import {
   ALCANCES_OFRECIDOS,
+  type Alcance,
   CABECERA_IDEMPOTENCIA,
   CABECERA_REPETIDA,
   CABECERAS_WEBHOOK,
@@ -23,6 +24,7 @@ import {
   URL_API,
 } from '@/lib/api-publica';
 import { type MetodoOpenApi, type OperacionOpenApi, RUTAS_V1 } from '@/lib/openapi-v1';
+import { URL_PRODUCCION } from '@/lib/sitio';
 import styles from './docs.module.css';
 
 // Documentación pública de la API v1 (PLAN-SAAS Fase 11). Estática y sin librerías: los
@@ -46,6 +48,7 @@ const SECCIONES: [string, string][] = [
   ['limites', 'Límites'],
   ['endpoints', 'Endpoints'],
   ['webhooks', 'Webhooks'],
+  ['mcp', 'Usar con agentes (MCP)'],
 ];
 
 const ETIQUETA_METODO: Record<MetodoOpenApi, string> = { get: 'GET', post: 'POST' };
@@ -206,6 +209,132 @@ const EJEMPLO_CUERPO_WEBHOOK = `{
     "clave_idempotencia": "venta-000123"
   }
 }`;
+
+// Servidor MCP (PLAN-SAAS Fase 15): las mismas operaciones de /api/v1 como herramientas para
+// el agente del cliente, con la misma API key. El catálogo y el tope de descarga se repiten
+// aquí a propósito: `server/mcp/` es `server-only` y arrastra el SDK de MCP y los
+// manejadores de la API, que esta página pública y estática no debe importar. Si cambian
+// `herramientas.ts` o `MAXIMO_ARCHIVO_BYTES` (`server/mcp/adaptador.ts`), hay que tocar esto.
+const URL_MCP = `${URL_PRODUCCION}/api/mcp`;
+const TOPE_DESCARGA_MCP_KB = 512;
+
+const EJEMPLO_CLAUDE_CODE = `claude mcp add --transport http boleteame ${URL_MCP} --header "Authorization: Bearer sk_test_…"`;
+
+// Marcadores de variables de entorno que sustituye cada cliente MCP: van literales.
+// biome-ignore lint/suspicious/noTemplateCurlyInString: marcador de .mcp.json, lo sustituye Claude Code
+const VARIABLE_CLAUDE_CODE = 'Bearer ${BOLETEAME_API_KEY}';
+// biome-ignore lint/suspicious/noTemplateCurlyInString: marcador que sustituye mcp-remote
+const CABECERA_MCP_REMOTE = 'Authorization:${BOLETEAME_AUTH}';
+// biome-ignore lint/suspicious/noTemplateCurlyInString: marcador de mcp.json, lo sustituye Cursor
+const VARIABLE_CURSOR = 'Bearer ${env:BOLETEAME_API_KEY}';
+
+const EJEMPLO_CLAUDE_DESKTOP = JSON.stringify(
+  {
+    mcpServers: {
+      boleteame: {
+        command: 'npx',
+        args: ['-y', 'mcp-remote', URL_MCP, '--header', CABECERA_MCP_REMOTE],
+        env: { BOLETEAME_AUTH: 'Bearer sk_test_…' },
+      },
+    },
+  },
+  null,
+  2,
+);
+
+const EJEMPLO_CURSOR = JSON.stringify(
+  {
+    mcpServers: {
+      boleteame: {
+        url: URL_MCP,
+        headers: { Authorization: VARIABLE_CURSOR },
+      },
+    },
+  },
+  null,
+  2,
+);
+
+interface HerramientaMcp {
+  nombre: string;
+  descripcion: ReactNode;
+  rutas: [MetodoOpenApi, string][];
+  alcance: Alcance;
+}
+
+const HERRAMIENTAS_MCP: HerramientaMcp[] = [
+  {
+    nombre: 'documentos_listar',
+    descripcion: 'Lista boletas, con los mismos filtros y la misma paginación.',
+    rutas: [['get', '/documentos']],
+    alcance: 'documentos:leer',
+  },
+  {
+    nombre: 'documentos_obtener',
+    descripcion: 'Una boleta con sus líneas y su envío.',
+    rutas: [['get', '/documentos/{id}']],
+    alcance: 'documentos:leer',
+  },
+  {
+    nombre: 'documentos_descargar',
+    descripcion: (
+      <>
+        <Codigo>formato</Codigo>: <Codigo>xml</Codigo> (como texto), <Codigo>pdf_carta</Codigo> o{' '}
+        <Codigo>pdf_rollo</Codigo> (en base64). Hasta {TOPE_DESCARGA_MCP_KB} KB.
+      </>
+    ),
+    rutas: [
+      ['get', '/documentos/{id}/xml'],
+      ['get', '/documentos/{id}/pdf'],
+    ],
+    alcance: 'documentos:leer',
+  },
+  {
+    nombre: 'documentos_emitir',
+    descripcion: (
+      <>
+        Emite una boleta. <Codigo>clave_idempotencia</Codigo> obligatoria;{' '}
+        <Codigo>ensayo: true</Codigo> valida y resume sin emitir.
+      </>
+    ),
+    rutas: [['post', '/documentos']],
+    alcance: 'documentos:emitir',
+  },
+  {
+    nombre: 'documentos_emitir_lote',
+    descripcion: (
+      <>
+        Hasta {LIMITE_LOTE} boletas; cada una usa la clave <Codigo>{'<clave>#<n>'}</Codigo>.
+      </>
+    ),
+    rutas: [['post', '/documentos/lote']],
+    alcance: 'documentos:emitir',
+  },
+  {
+    nombre: 'folios_obtener',
+    descripcion: 'Folios disponibles por tipo, con sus CAF.',
+    rutas: [['get', '/folios']],
+    alcance: 'folios:leer',
+  },
+  {
+    nombre: 'folios_solicitar',
+    descripcion: (
+      <>
+        <Codigo>nivel</Codigo> <Codigo>ensayo</Codigo>, <Codigo>revision</Codigo> o{' '}
+        <Codigo>timbrar</Codigo> (con <Codigo>clave_idempotencia</Codigo> y, en producción,{' '}
+        <Codigo>revision_id</Codigo>).
+      </>
+    ),
+    rutas: [['post', '/folios/solicitudes']],
+    alcance: 'folios:solicitar',
+  },
+  {
+    nombre: 'envios_obtener',
+    descripcion: 'El envío en el SII: estado, conteos y rechazos.',
+    rutas: [['get', '/envios/{id}']],
+    alcance: 'envios:leer',
+  },
+];
 
 export default function DocumentacionApi() {
   const rutas = Object.entries(RUTAS_V1).flatMap(([ruta, metodos]) =>
@@ -542,6 +671,159 @@ export default function DocumentacionApi() {
                 </tbody>
               </table>
             </div>
+          </section>
+
+          <section id="mcp" className={styles.seccion}>
+            <h2>Usar con agentes (MCP)</h2>
+            <p>
+              Conecta tu agente (Claude Code, Claude Desktop, Cursor u otro cliente MCP) para que
+              emita y consulte boletas por ti. El servidor MCP de Boletéame es otra puerta a esta
+              misma API: usa tu API key y tiene las mismas reglas de alcances, ambientes,
+              idempotencia y errores. Dirección del servidor:
+            </p>
+            <Bloque etiqueta="Dirección del servidor MCP">{URL_MCP}</Bloque>
+            <ul className={styles.lista}>
+              <li>
+                Transporte <strong>Streamable HTTP</strong>, sin sesiones (los clientes que solo
+                hablan el transporte antiguo HTTP+SSE no conectan).
+              </li>
+              <li>
+                Autenticación con tu API key en la cabecera{' '}
+                <Codigo>Authorization: Bearer sk_test_…</Codigo>. Sin clave, o con una inválida,
+                revocada o de un plan sin API, la conexión se rechaza con <Codigo>401</Codigo> o{' '}
+                <Codigo>403</Codigo>.
+              </li>
+              <li>
+                El ambiente lo fija la clave: con una <Codigo>sk_live_…</Codigo> tu agente emite
+                boletas <strong>reales</strong>. Para probar, usa una <Codigo>sk_test_…</Codigo>; si
+                el agente solo debe consultar, crea una clave sin <Codigo>documentos:emitir</Codigo>{' '}
+                y no verá las herramientas que emiten.
+              </li>
+              <li>
+                Por ahora no hay inicio de sesión con OAuth, así que Boletéame no aparece como
+                conector en claude.ai: configura el servidor en tu cliente como se indica abajo.
+              </li>
+            </ul>
+
+            <h3 className={styles.subtitulo}>Claude Code</h3>
+            <Bloque etiqueta="Agregar el servidor MCP en Claude Code">{EJEMPLO_CLAUDE_CODE}</Bloque>
+            <p>
+              Revisa la conexión y las herramientas con <Codigo>/mcp</Codigo>. Si lo agregas con{' '}
+              <Codigo>--scope project</Codigo>, la configuración queda en el archivo{' '}
+              <Codigo>.mcp.json</Codigo> del proyecto, que se versiona: ahí no escribas la clave,
+              sino una variable de entorno, por ejemplo <Codigo>{VARIABLE_CLAUDE_CODE}</Codigo> en
+              la cabecera <Codigo>Authorization</Codigo>.
+            </p>
+
+            <h3 className={styles.subtitulo}>Claude Desktop</h3>
+            <p>
+              Claude Desktop no envía cabeceras a un servidor remoto desde su archivo de
+              configuración. Usa el puente <Codigo>mcp-remote</Codigo> (necesita Node.js) en{' '}
+              <Codigo>claude_desktop_config.json</Codigo> y reinicia la app. La cabecera va sin
+              espacio después de los dos puntos y con el valor en una variable, porque los espacios
+              dentro de los argumentos fallan en algunos sistemas.
+            </p>
+            <Bloque etiqueta="Configuración de Claude Desktop">{EJEMPLO_CLAUDE_DESKTOP}</Bloque>
+
+            <h3 className={styles.subtitulo}>Cursor</h3>
+            <p>
+              En <Codigo>~/.cursor/mcp.json</Codigo> (para todos tus proyectos) o en{' '}
+              <Codigo>.cursor/mcp.json</Codigo> (para uno), con la clave en la variable de entorno{' '}
+              <Codigo>BOLETEAME_API_KEY</Codigo>:
+            </p>
+            <Bloque etiqueta="Configuración de Cursor">{EJEMPLO_CURSOR}</Bloque>
+
+            <h3 className={styles.subtitulo}>Herramientas</h3>
+            <p>
+              Tu agente solo ve las herramientas que permiten los alcances de la clave. Los
+              argumentos son los mismos campos de la API.
+            </p>
+            <div className={styles.tablaContenedor}>
+              <table className={styles.tabla}>
+                <caption className={styles.oculto}>Herramientas del servidor MCP</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Herramienta</th>
+                    <th scope="col">Qué hace</th>
+                    <th scope="col">Equivale a</th>
+                    <th scope="col">Alcance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {HERRAMIENTAS_MCP.map((h) => (
+                    <tr key={h.nombre}>
+                      <td>
+                        <Codigo>{h.nombre}</Codigo>
+                      </td>
+                      <td>{h.descripcion}</td>
+                      <td>
+                        {h.rutas.map(([metodo, ruta], i) => (
+                          <span key={`${metodo} ${ruta}`}>
+                            {i > 0 ? <br /> : null}
+                            <a href={`#${anclaDe(metodo, ruta)}`} className={styles.enlace}>
+                              {ETIQUETA_METODO[metodo]} {ruta}
+                            </a>
+                          </span>
+                        ))}
+                      </td>
+                      <td>
+                        <Codigo>{h.alcance}</Codigo>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <h3 className={styles.subtitulo}>Emitir con un agente</h3>
+            <ol className={styles.lista}>
+              <li>
+                El agente llama a <Codigo>documentos_emitir</Codigo> con{' '}
+                <Codigo>ensayo: true</Codigo> y una <Codigo>clave_idempotencia</Codigo> nueva (por
+                ejemplo, el id de la venta): valida la boleta y muestra empresa, ambiente, totales y
+                folio previsto, sin emitir.
+              </li>
+              <li>Tú revisas el resumen y confirmas.</li>
+              <li>
+                El agente emite con la <strong>misma</strong> <Codigo>clave_idempotencia</Codigo>.
+              </li>
+            </ol>
+            <ul className={styles.lista}>
+              <li>
+                Si el resultado es incierto (no se sabe si el envío llegó al SII) o se corta la
+                conexión, se repite con la <strong>misma</strong> clave o se consulta con{' '}
+                <Codigo>documentos_obtener</Codigo>.{' '}
+                <strong>Nunca con otra clave: eso emite otra boleta.</strong>
+              </li>
+              <li>
+                <Codigo>idempotencia_en_curso</Codigo>: la primera llamada sigue emitiendo; se
+                reintenta con la misma clave después de los segundos que indica el mensaje (5 en una
+                emisión, 30 en un lote o al pedir folios).
+              </li>
+              <li>
+                Los errores vuelven con <Codigo>isError</Codigo> y el mismo{' '}
+                <Codigo>{'{ error: { codigo, mensaje, campos } }'}</Codigo> de la API (los{' '}
+                <a href="#errores" className={styles.enlace}>
+                  códigos de error
+                </a>{' '}
+                son los mismos); con <Codigo>campos</Codigo> el agente sabe qué corregir.
+              </li>
+              <li>
+                Los montos van en pesos enteros, IVA incluido. El estado final (aceptada o rechazada
+                por el SII) llega minutos después: pídele al agente que la consulte con{' '}
+                <Codigo>documentos_obtener</Codigo>.
+              </li>
+              <li>
+                El XML llega como texto (para validar la firma, descárgalo con la API) y el PDF, en
+                base64. Cada archivo puede pesar hasta {TOPE_DESCARGA_MCP_KB} KB; uno más grande
+                responde el error <Codigo>archivo_muy_grande</Codigo> (solo existe en el MCP) y se
+                descarga con{' '}
+                <a href={`#${anclaDe('get', '/documentos/{id}/pdf')}`} className={styles.enlace}>
+                  GET /documentos/{'{id}'}/pdf
+                </a>
+                .
+              </li>
+            </ul>
           </section>
         </main>
       </div>
