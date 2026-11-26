@@ -218,7 +218,8 @@ describe('SLUGS_RESERVADOS', () => {
   it('cada carpeta de primer nivel real de src/app está reservada', () => {
     // Lee las carpetas de verdad: una ruta nueva sin su slug reservado rompe esta prueba.
     // Se ignoran los archivos, las carpetas privadas (`_…`), `[org]` (y cualquier segmento
-    // dinámico) y `%5Fds` (la URL `/_ds`, que ya no admite `PATRON_SLUG`). Los grupos
+    // dinámico), `%5Fds` (la URL `/_ds`, que ya no admite `PATRON_SLUG`) y `.well-known`
+    // (Fase 15; `PATRON_SLUG` no admite el punto inicial). Los grupos
     // `(…)` no son parte de la URL, así que se miran sus carpetas hijas: `(auth)/ingresar`
     // y `(publico)/contacto` son rutas de primer nivel.
     const raiz = fileURLToPath(new URL('../app', import.meta.url));
@@ -227,7 +228,14 @@ describe('SLUGS_RESERVADOS', () => {
         .filter((e) => e.isDirectory())
         .flatMap((e) => {
           if (/^\(.+\)$/.test(e.name)) return carpetas(join(dir, e.name));
-          if (e.name.startsWith('_') || e.name.startsWith('[') || e.name === '%5Fds') return [];
+          if (
+            e.name.startsWith('_') ||
+            e.name.startsWith('[') ||
+            e.name === '%5Fds' ||
+            e.name === '.well-known'
+          ) {
+            return [];
+          }
           return [e.name];
         });
     const primerNivel = carpetas(raiz);

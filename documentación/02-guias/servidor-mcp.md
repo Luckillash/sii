@@ -15,7 +15,33 @@ source: ["PLAN-SAAS.md Fase 15", "PLAN-SAAS.md D9 y D10", "apps/web/src/app/api/
 **Estado (2026-11-26).** Fase 15 desplegada en *Production* (deploy `e76d85a`, `READY`),
 sin migraciones. Humo, regla del Firewall y [criterio de aceptación](#criterio-de-aceptación)
 cumplidos el mismo día. El recorrido se hizo con curl usando el mismo JSON-RPC que envía un
-cliente MCP. Falta probar la conexión desde Claude Code (`claude mcp add …`).
+cliente MCP.
+
+Después se probó desde Claude Code con `claude mcp add` y una clave de solo lectura.
+Conectó, mostró las 5 herramientas de lectura con las `instructions`, y lecturas,
+descargas y errores funcionaron. La prueba destapó dos fallas, corregidas en código el mismo
+día y pendientes de deploy:
+- los avisos y el XML no llegaban al modelo ([Avisos y
+  clientes](#avisos-y-clientes-que-solo-leen-structuredcontent));
+- sin clave, el error de conexión era ilegible ([Autenticación](#autenticación)).
+<!-- TODO-MCP: confirmar en Production, después del deploy, que `claude mcp list` muestra un error legible para el servidor sin clave. -->
+
+### Prueba desde Claude Code (2026-11-26)
+
+- **Configuración:** `claude mcp add --transport http boleteame … --header "Authorization: Bearer
+  sk_test_…"` (con una clave de solo lectura) y `boleteame-sin-clave` sin `--header`. La
+  clave queda en texto plano en `~/.claude.json` (alcance local), no en `.mcp.json`.
+- **`claude mcp list`:** `boleteame` ✔ Connected; `boleteame-sin-clave` ✘ «JSON Parse
+  error: Unrecognized token '<'», que viene del descubrimiento de OAuth.
+- **Llamadas desde Claude Code**, todas correctas:
+  - `folios_obtener` (1 folio, el 45);
+  - `documentos_listar` con `origen: api` (folios 44 y 43);
+  - `documentos_obtener` y `envios_obtener` (EPR);
+  - `documentos_descargar` `pdf_rollo`: Claude Code guarda el recurso embebido como
+    archivo `.pdf` local;
+  - id inválido → `Error no_encontrado: …` con el JSON.
+- **Hallazgo:** en la descarga, Claude Code mostró el recurso y el `structuredContent`, pero
+  no el bloque de texto «PDF de la boleta…». Por eso los avisos se pasaron a `avisos_mcp`.
 
 La documentación para los clientes es la sección
 [«Usar con agentes (MCP)»](https://boleteame.dev/docs/api#mcp) de la página pública
@@ -108,6 +134,18 @@ Todos los módulos de `server/mcp/` llevan `server-only`. `/api` ya es prefijo p
   en claude.ai ni en la sección «Conectores» de Claude Desktop. Hacerlo exige su propio
   diseño: servidor de autorización (Supabase Auth o propio) y mapeo de usuario y
   organización a alcances.
+- **Descubrimiento de OAuth → 404 en JSON.** Ante el 401 con `WWW-Authenticate: Bearer`,
+  Claude Code busca OAuth en `/.well-known/oauth-protected-resource` (también con el sufijo
+  `/api/mcp`, RFC 9728), en `/.well-known/oauth-authorization-server` y en
+  `/.well-known/openid-configuration`. Antes recibía la página 404 de Next en HTML y
+  `claude mcp list` mostraba «✘ Failed to connect — JSON Parse error: Unrecognized token
+  '<'» (verificado el 2026-11-26).
+  - Ahora esas rutas (`app/.well-known/<nombre>/[[...ruta]]/route.ts`) responden 404 con
+    `{ error: 'not_found', error_description }`, y el texto explica que se usa una API key
+    en `Authorization: Bearer` (`respuestaSinOAuth` en `server/mcp/index.ts`).
+  - El resto de `/.well-known/*` sigue con la 404 normal.
+  - `.well-known` está fuera de `SLUGS_RESERVADOS`, porque `PATRON_SLUG` no admite el punto
+    inicial.
 
 ## Herramientas
 
@@ -172,7 +210,7 @@ El adaptador convierte la `Response` de `manejarApi`:
 
 | Respuesta de la API | Resultado MCP |
 |---|---|
-| 2xx | `structuredContent` = el JSON de la API tal cual; en `content`, los avisos como texto (si hay) y luego el mismo JSON como texto |
+| 2xx | `structuredContent` = el JSON de la API tal cual, más `avisos_mcp: string[]` si hay avisos; en `content`, los avisos como texto (si hay) y luego el JSON de la API como texto |
 | 202 incierto | Resultado **no error** (sin `isError`) con un aviso delante: «Resultado INCIERTO (HTTP 202, «Por verificar»)… No es un error», que pide no reemitir con otra clave, repetir con la misma o consultar con `documentos_obtener` |
 | 4xx / 5xx | `isError: true` con `structuredContent: { error: { codigo, mensaje, campos?, documento?, operacion_pendiente_id? } }` (el mismo cuerpo de error de la API) |
 | 409 `idempotencia_en_curso` | `isError: true`; el mensaje pide esperar lo que diga `Retry-After` de la API (5 s en `documentos_emitir`, 30 s en el lote y en `folios_solicitar`) y repetir con la **misma** clave |
@@ -210,6 +248,19 @@ El `content` de un error tiene dos textos: `Error <codigo>: <mensaje>` con una l
   }
 }
 ```
+
+### Avisos y clientes que solo leen `structuredContent`
+
+Probando desde Claude Code el 2026-11-26 se vio que, cuando un resultado trae
+`structuredContent`, Claude Code le pasa al modelo **solo ese JSON** y descarta los bloques
+de texto. En los errores (`isError`) sí muestra el texto. Por eso:
+
+- **Los avisos van también dentro de `structuredContent`**, en `avisos_mcp: string[]`. El
+  campo solo aparece si hay avisos, así que una respuesta sin avisos es el JSON de la API sin
+  cambios. Con el aviso solo en texto, el modelo no habría visto «Respuesta repetida» ni el
+  aviso del 202 incierto de no reemitir con otra clave.
+- **Las descargas no llevan `structuredContent`**: el contenido es el archivo (ver
+  [Descargas](#descargas)).
 
 Dos casos que **no** pasan por el adaptador y vienen del SDK, con `isError: true` y solo
 texto, **sin `structuredContent`**:
@@ -271,8 +322,11 @@ luego `revision` (obligatoria en producción) y `timbrar` con `clave_idempotenci
   `GET /documentos/{id}/xml`.
 - `pdf_carta` / `pdf_rollo`: el PDF va como recurso embebido (`type: 'resource'`, URI
   `boleteame://documentos/<id>/<formato>`, `application/pdf`) en base64.
-- `structuredContent` trae los datos del archivo (`objeto: 'archivo'`, `documento_id`,
-  `formato`, `nombre`, `tipo_contenido`, `bytes`), no su contenido.
+- **Sin `structuredContent`.** Los datos del archivo (`objeto: 'archivo'`, `documento_id`,
+  `formato`, `nombre`, `tipo_contenido`, `bytes`) van como un bloque de texto JSON en
+  `content`. Claude Code, cuando hay `structuredContent`, le pasa al modelo solo ese JSON, y
+  el modelo no habría visto el XML. Se verificó el 2026-11-26 y se corrigió el mismo día
+  (ver [Avisos y clientes](#avisos-y-clientes-que-solo-leen-structuredcontent)).
 - **Tope: 512 KB** por archivo (`MAXIMO_ARCHIVO_BYTES`), medido mientras se lee el stream
   (corta en cuanto lo pasa, o antes si `Content-Length` ya lo pasa). El resultado entra
   entero al contexto del modelo y en base64 pesa un tercio más. Al pasarlo responde
@@ -355,7 +409,10 @@ npx @modelcontextprotocol/inspector@0.17.2 --cli https://boleteame.dev/api/mcp \
 ```
 
 Sin la cabecera `Authorization` responde 401 con el JSON de error de la API; con `GET`, 405.
-Los dos comandos se verificaron contra `next start` (2026-11-26, el 401 sin clave). Sin
+Los dos comandos se verificaron contra `next start` (2026-11-26, el 401 sin clave). El
+Inspector acepta tal cual `--transport http --header …`. Si se copia el ejemplo con el
+carácter «…» en vez de la clave real, falla con «Cannot convert argument to a ByteString…
+value of 8230». Sin
 `--cli`, el Inspector abre su interfaz para recorrer las herramientas (transporte
 *Streamable HTTP* y la cabecera `Authorization`).
 

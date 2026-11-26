@@ -1,6 +1,7 @@
 import 'server-only';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { MAXIMO_CUERPO_BYTES } from '@/lib/api-publica';
+import { MAXIMO_CUERPO_BYTES, RUTA_DOCS_API } from '@/lib/api-publica';
+import { URL_PRODUCCION } from '@/lib/sitio';
 import { autenticar } from '../api-publica/autenticacion';
 import {
   capturarEnSentry,
@@ -77,6 +78,24 @@ export function respuestaMetodoNoPermitido(): Response {
     {
       Allow: 'POST',
     },
+  );
+}
+
+/**
+ * `/.well-known/oauth-protected-resource`, `oauth-authorization-server` y
+ * `openid-configuration` (con o sin sufijo de ruta, RFC 9728 y RFC 8414): 404 en JSON.
+ * Ante el 401 con `WWW-Authenticate: Bearer`, Claude Code intenta descubrir OAuth en esas
+ * rutas. Con la página 404 de Next (HTML) mostraba «JSON Parse error: Unrecognized token
+ * '<'» (verificado el 2026-11-26), un error que no dice nada al cliente que olvidó la
+ * cabecera. Boletéame no usa OAuth (D9): la respuesta dice cómo autenticarse.
+ */
+export function respuestaSinOAuth(): Response {
+  return Response.json(
+    {
+      error: 'not_found',
+      error_description: `Boletéame no usa OAuth: el servidor MCP (${URL_PRODUCCION}/api/mcp) se autentica con una API key en la cabecera Authorization: Bearer sk_test_… o sk_live_…. Crea la clave en Configuración → API y mira ${URL_PRODUCCION}${RUTA_DOCS_API}#mcp.`,
+    },
+    { status: 404, headers: { ...CABECERAS_BASE } },
   );
 }
 

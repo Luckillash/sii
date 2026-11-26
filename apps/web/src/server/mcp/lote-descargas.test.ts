@@ -34,7 +34,11 @@ describe('documentos_emitir_lote', () => {
 
     const otra = await llamar(deps, 'documentos_emitir_lote', args);
     expect(textoDe(otra)).toContain('Respuesta repetida');
-    expect(otra.structuredContent).toEqual(r.structuredContent);
+    expect(r.structuredContent.avisos_mcp).toBeUndefined();
+    expect(otra.structuredContent).toEqual({
+      ...r.structuredContent,
+      avisos_mcp: [expect.stringContaining('Respuesta repetida')],
+    });
     expect(deps.emitir).toHaveBeenCalledTimes(2);
   });
 
@@ -92,7 +96,9 @@ describe('documentos_descargar', () => {
       type: 'text',
       text: '<?xml version="1.0" encoding="ISO-8859-1"?><DTE>Señor Ñandú</DTE>',
     });
-    expect(r.structuredContent).toMatchObject({
+    // Sin `structuredContent`: Claude Code le pasaría al modelo solo ese JSON, sin el XML.
+    expect(r.structuredContent).toBeUndefined();
+    expect(JSON.parse(r.content[2].text)).toMatchObject({
       objeto: 'archivo',
       documento_id: d.id,
       formato: 'xml',
@@ -110,7 +116,7 @@ describe('documentos_descargar', () => {
       descargar: vi.fn(async () => new Response(pdf, { status: 200 })),
     });
     const r = await llamar(deps, 'documentos_descargar', { id: d.id, formato: 'pdf_rollo' });
-    expect(r.content[1]).toEqual({
+    expect(r.content[2]).toEqual({
       type: 'resource',
       resource: {
         uri: `boleteame://documentos/${d.id}/pdf_rollo`,
@@ -118,7 +124,8 @@ describe('documentos_descargar', () => {
         blob: pdf.toString('base64'),
       },
     });
-    expect(r.structuredContent).toMatchObject({
+    expect(r.structuredContent).toBeUndefined();
+    expect(JSON.parse(r.content[1].text)).toMatchObject({
       formato: 'pdf_rollo',
       tipo_contenido: 'application/pdf',
     });

@@ -1023,7 +1023,11 @@ Avance:
   - En la base: 1 documento con `origen = 'api'`, la operación `emitir` con `api_key_id` y `usuario_id` nulo, `api_idempotencia` `terminada` 201 y `siguiente_folio = 45`.
   - Descargas XML y PDF, `envios_obtener` y el listado por clave, todo OK.
   - Hecho con curl usando el mismo JSON-RPC de un cliente MCP. Pendiente: conectarlo desde Claude Code con `claude mcp add` y ver cómo reacciona al 401.
-- [ ] Revocar «API Key 1» y «API Key 2» (claves de prueba de M6/M7) en `/servicio/configuracion/api`. Lo hace el usuario.
+- [x] Prueba desde Claude Code (2026-11-26, `claude mcp add` con una clave de solo lectura). Conecta, muestra las 5 herramientas de lectura con las `instructions`, y las lecturas, la descarga del PDF y los errores funcionan. Las opciones del Inspector funcionan. Destapó dos fallas, ya corregidas en el código (1922 pruebas, Biome y build en verde; `.well-known` probado con `next start`):
+  - Claude Code solo le pasa `structuredContent` al modelo, así que los avisos de texto (repetida, ensayo, **202 incierto**) y el XML de las descargas no le llegaban. Ahora los avisos van también en `structuredContent.avisos_mcp`, y las descargas no llevan `structuredContent`.
+  - Sin clave, Claude Code intenta descubrir OAuth en `/.well-known/oauth-*`, recibía la 404 HTML de Next y mostraba «JSON Parse error: Unrecognized token '<'». Ahora `app/.well-known/{oauth-protected-resource,oauth-authorization-server,openid-configuration}/[[...ruta]]` responde 404 en JSON con la explicación de la API key (D9).
+- [ ] Deploy de esos arreglos y nuevo `claude mcp list`, para ver el error del servidor sin clave. Después, limpieza: revocar la clave de solo lectura y hacer `claude mcp remove boleteame` y `claude mcp remove boleteame-sin-clave`.
+- [x] Claves de prueba de M6/M7 revocadas por el usuario el 2026-11-26: «API Key 2» a las 22:18:37 UTC y «API Key 1» a las 22:18:40 UTC. Verificado en `api_keys.revocada_en`.
 
 ### Fase 14 — Facturas y demás DTE (posterior al lanzamiento)
 

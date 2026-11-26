@@ -20,14 +20,19 @@ import type { DefinicionHerramienta, PeticionInterna } from './herramientas';
 //              Delante, avisos en texto cuando importan: respuesta repetida
 //              (`Idempotent-Replayed`), ensayo, revisión de folios, lote con pendientes y,
 //              sobre todo, el 202 INCIERTO, que NO es un error: es un resultado con el aviso
-//              explícito de no reemitir con otra clave.
+//              explícito de no reemitir con otra clave. Los avisos van TAMBIÉN en
+//              `structuredContent.avisos_mcp`: hay clientes (Claude Code, verificado el
+//              2026-11-26) que, si hay `structuredContent`, le pasan al modelo solo ese JSON y
+//              descartan los bloques de texto.
 //   error    → `isError: true` con `structuredContent: { error: { codigo, mensaje, campos?,
 //              documento?, operacion_pendiente_id? } }` (el modelo corrige con `campos`). Los
 //              mensajes que hablan de la cabecera `Idempotency-Key` se dicen con el
 //              parámetro `clave_idempotencia`; el 409 `idempotencia_en_curso` pide reintentar
 //              en 5 s (o lo que diga `Retry-After`) con la MISMA clave.
 //   archivo  → `documentos_descargar`: el XML (ISO-8859-1) como texto y el PDF como recurso
-//              embebido en base64, con un tope de bytes (`MAXIMO_ARCHIVO_BYTES`).
+//              embebido en base64, con un tope de bytes (`MAXIMO_ARCHIVO_BYTES`). SIN
+//              `structuredContent`, por lo mismo: el contenido ES el archivo, y con
+//              `structuredContent` esos clientes mostrarían solo los metadatos (sin el XML).
 //
 // La autenticación ya la hizo el route una vez: `ctx.deps.repo` trae `autenticar`
 // memorizado, así que `manejarApi` no repite la RPC en cada llamada.
@@ -147,9 +152,10 @@ async function resultadoJson(r: Response): Promise<CallToolResult> {
     return resultadoError({ ...(e as Partial<ErrorMcp>), codigo, mensaje });
   }
   const datos = esObjeto(cuerpo) ? cuerpo : { datos: cuerpo };
+  const lista = avisos(r, datos);
   return {
-    content: [...avisos(r, datos).map(texto), texto(JSON.stringify(datos))],
-    structuredContent: datos,
+    content: [...lista.map(texto), texto(JSON.stringify(datos))],
+    structuredContent: lista.length > 0 ? { ...datos, avisos_mcp: lista } : datos,
   };
 }
 
@@ -278,8 +284,8 @@ async function resultadoArchivo(
           `XML firmado de la boleta (${nombre ?? 'DTE'}, ${bytes.byteLength} bytes), convertido de ISO-8859-1 a texto. La firma depende de los bytes exactos: para guardar el archivo válido, descárgalo con GET ${ruta}.`,
         ),
         texto(xml),
+        texto(JSON.stringify(info)),
       ],
-      structuredContent: info,
     };
   }
   return {
@@ -287,6 +293,7 @@ async function resultadoArchivo(
       texto(
         `PDF de la boleta (${nombre ?? 'boleta.pdf'}, ${formato === 'pdf_rollo' ? 'rollo de 80 mm' : 'hoja carta'}, ${bytes.byteLength} bytes), como recurso embebido en base64.`,
       ),
+      texto(JSON.stringify(info)),
       {
         type: 'resource',
         resource: {
@@ -296,6 +303,5 @@ async function resultadoArchivo(
         },
       },
     ],
-    structuredContent: info,
   };
 }

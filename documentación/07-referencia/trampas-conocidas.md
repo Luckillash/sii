@@ -1375,7 +1375,17 @@ de M0–M4 terminado y verificado en local; falta el deploy (M6) y el criterio e
   como un error de herramienta. Lleva `WWW-Authenticate: Bearer realm="boleteame"` también en
   el 403 `plan_sin_api` (en `/api/v1` solo en los 401). Algún cliente puede ofrecer
   «autenticar» por OAuth; no hay OAuth: hay que corregir la cabecera, la clave o el plan.
-  <!-- TODO-MCP: comprobar en M6 cómo reacciona Claude Code ante el 401 con WWW-Authenticate (¿intenta descubrir OAuth?). -->
+- **Claude Code intenta descubrir OAuth tras el 401.** Busca en
+  `/.well-known/oauth-protected-resource` y `oauth-authorization-server`. Si esas rutas
+  devuelven HTML, `claude mcp list` muestra «JSON Parse error: Unrecognized token '<'», un
+  error que no dice que falta la clave (verificado el 2026-11-26 con un servidor agregado sin
+  `--header`). Por eso responden 404 en JSON con la explicación. No hay que borrarlas ni
+  dejar que una ruta nueva las tape.
+- **Claude Code solo le pasa `structuredContent` al modelo.** Si un resultado trae
+  `structuredContent`, los bloques de texto no llegan al modelo; en los errores sí. Todo aviso
+  que el modelo deba ver tiene que ir también en `structuredContent` (`avisos_mcp`). Una
+  herramienta cuyo contenido es el propio dato, como el XML de `documentos_descargar`, no
+  lleva `structuredContent`. Verificado el 2026-11-26.
 - **`tools/list` depende de los alcances de la clave.** Si el agente no ve una herramienta,
   a la clave le falta el alcance (no es un error del servidor). Llamarla igual responde, desde
   el SDK, `isError` con el texto `Tool <nombre> not found`. Algunos clientes guardan la

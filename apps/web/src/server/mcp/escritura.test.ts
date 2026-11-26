@@ -53,6 +53,11 @@ describe('documentos_emitir', () => {
     expect(segunda.structuredContent.folio).toBe(primera.structuredContent.folio);
     expect(textoDe(segunda)).toContain('Respuesta repetida');
     expect(textoDe(primera)).not.toContain('Respuesta repetida');
+    // También en `structuredContent`: Claude Code le pasa al modelo solo ese JSON.
+    expect(segunda.structuredContent.avisos_mcp).toEqual([
+      expect.stringContaining('Respuesta repetida'),
+    ]);
+    expect(primera.structuredContent.avisos_mcp).toBeUndefined();
     expect(deps.emitir).toHaveBeenCalledTimes(1);
     expect(m.documentos).toHaveLength(1);
   });
@@ -105,6 +110,9 @@ describe('documentos_emitir', () => {
     const r = await llamar(deps, 'documentos_emitir', { ...BOLETA, clave_idempotencia: 'k-1' });
     expect(r.isError).toBeUndefined();
     expect(r.structuredContent).toMatchObject({ objeto: 'documento', estado: 'incierto' });
+    expect(r.structuredContent.avisos_mcp.join('\n')).toContain(
+      'NO la emitas de nuevo con otra clave_idempotencia',
+    );
     const texto = textoDe(r);
     expect(texto).toContain('INCIERTO');
     expect(texto).toContain('«Por verificar»');
