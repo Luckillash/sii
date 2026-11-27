@@ -12,19 +12,25 @@ source: ["PLAN-SAAS.md Fase 15", "PLAN-SAAS.md D9 y D10", "apps/web/src/app/api/
 > tiene herramienta MCP, o tienes que explicarle a un cliente cómo conectar su agente
 > (Claude Code, Claude Desktop, Cursor…) a Boletéame.
 
-**Estado (2026-11-26).** Fase 15 desplegada en *Production* (deploy `e76d85a`, `READY`),
+**Estado (2026-11-27).** Fase 15 desplegada en *Production* (deploy `e76d85a`, `READY`),
 sin migraciones. Humo, regla del Firewall y [criterio de aceptación](#criterio-de-aceptación)
 cumplidos el mismo día. El recorrido se hizo con curl usando el mismo JSON-RPC que envía un
 cliente MCP.
 
 Después se probó desde Claude Code con `claude mcp add` y una clave de solo lectura.
 Conectó, mostró las 5 herramientas de lectura con las `instructions`, y lecturas,
-descargas y errores funcionaron. La prueba destapó dos fallas, corregidas en código el mismo
-día y pendientes de deploy:
+descargas y errores funcionaron. La prueba destapó dos fallas, ya corregidas y desplegadas
+(`5fbca26` y `611e31a`, más la migración `0021`):
 - los avisos y el XML no llegaban al modelo ([Avisos y
   clientes](#avisos-y-clientes-que-solo-leen-structuredcontent));
 - sin clave, el error de conexión era ilegible ([Autenticación](#autenticación)).
-<!-- TODO-MCP: confirmar en Production, después del deploy, que `claude mcp list` muestra un error legible para el servidor sin clave. -->
+
+Verificado en *Production* el 2026-11-27, con `611e31a` en `READY`: `claude mcp list`
+muestra `boleteame-sin-clave` ✘ «Failed to connect — Dynamic Client Registration rejected
+(HTTP 404): {"error":"not_found","error_description":"Boletéame no usa OAuth: … Bearer
+sk_test_… o sk_live_…»». `boleteame` sigue ✔ Connected. Desde Claude Code,
+`documentos_descargar` en formato `xml` del folio 44 le entrega al modelo la descripción, el
+XML entero (5123 bytes, con las tildes bien) y el JSON `info`.
 
 ### Prueba desde Claude Code (2026-11-26)
 
@@ -152,6 +158,10 @@ Todos los módulos de `server/mcp/` llevan `server-only`. `/api` ya es prefijo p
     (`app/register/route.ts`) con el mismo 404 en JSON. Su slug, junto con `authorize`,
     `token` y `oauth`, quedó reservado en `SLUGS_RESERVADOS` y en la base (migración
     `0021_slugs_oauth`).
+  - Con eso, `claude mcp list` muestra el texto de `error_description` («Dynamic Client
+    Registration rejected (HTTP 404): … Boletéame no usa OAuth…», verificado el
+    2026-11-27). Claude Code tapa la clave del ejemplo y recorta la ruta de la URL dentro
+    del texto. El JSON que devuelve el servidor viene completo.
   - `.well-known` está fuera de `SLUGS_RESERVADOS`, porque `PATRON_SLUG` no admite el punto
     inicial.
 

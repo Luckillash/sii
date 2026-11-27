@@ -1032,7 +1032,8 @@ Avance:
   - migración **`0021_slugs_oauth`**, que reemplaza el check de la 0020 con 30 slugs. Ninguna organización los usaba; se probó con rollback en producción y su verificación da 4/4 solo después de aplicarla.
   - 1925 pruebas y Biome en verde.
 - [x] `0021` aplicada (2026-11-27, 11:25 UTC, con el OK del usuario). Verificación 4/4; `db:tipos` sin cambios; la app sigue respondiendo.
-- [ ] Deploy de `/register` y nuevo `claude mcp list`, para ver el error del servidor sin clave. Luego, limpieza: revocar la clave de solo lectura y hacer `claude mcp remove boleteame` y `claude mcp remove boleteame-sin-clave`. Después, limpieza: revocar la clave de solo lectura y hacer `claude mcp remove boleteame` y `claude mcp remove boleteame-sin-clave`.
+- [x] Deploy de `/register` (`611e31a` READY, 2026-11-27). `POST /register` y las `/.well-known/oauth-*` responden 404 en JSON; `/api/mcp` sin clave sigue en 401. `claude mcp list`: `boleteame` ✔ Connected; `boleteame-sin-clave` ✘ «Dynamic Client Registration rejected (HTTP 404): … Boletéame no usa OAuth…», un error que ya se entiende. La descarga XML del folio 44 desde Claude Code entrega el XML completo al modelo.
+- [x] Limpieza (2026-11-27): `boleteame` y `boleteame-sin-clave` ya no están en la configuración de Claude Code. En `~/.claude.json` no queda ninguna clave. El usuario revocó la clave de solo lectura de la prueba («Api key», `sk_test_bc9f…`) a las 12:45:23 UTC. Verificado en `api_keys.revocada_en`: no queda ninguna API key activa.
 - [x] Claves de prueba de M6/M7 revocadas por el usuario el 2026-11-26: «API Key 2» a las 22:18:37 UTC y «API Key 1» a las 22:18:40 UTC. Verificado en `api_keys.revocada_en`.
 
 ### Fase 14 — Facturas y demás DTE (posterior al lanzamiento)
