@@ -1026,7 +1026,13 @@ Avance:
 - [x] Prueba desde Claude Code (2026-11-26, `claude mcp add` con una clave de solo lectura). Conecta, muestra las 5 herramientas de lectura con las `instructions`, y las lecturas, la descarga del PDF y los errores funcionan. Las opciones del Inspector funcionan. Destapó dos fallas, ya corregidas en el código (1922 pruebas, Biome y build en verde; `.well-known` probado con `next start`):
   - Claude Code solo le pasa `structuredContent` al modelo, así que los avisos de texto (repetida, ensayo, **202 incierto**) y el XML de las descargas no le llegaban. Ahora los avisos van también en `structuredContent.avisos_mcp`, y las descargas no llevan `structuredContent`.
   - Sin clave, Claude Code intenta descubrir OAuth en `/.well-known/oauth-*`, recibía la 404 HTML de Next y mostraba «JSON Parse error: Unrecognized token '<'». Ahora `app/.well-known/{oauth-protected-resource,oauth-authorization-server,openid-configuration}/[[...ruta]]` responde 404 en JSON con la explicación de la API key (D9).
-- [ ] Deploy de esos arreglos y nuevo `claude mcp list`, para ver el error del servidor sin clave. Después, limpieza: revocar la clave de solo lectura y hacer `claude mcp remove boleteame` y `claude mcp remove boleteame-sin-clave`.
+- [x] Deploy de esos arreglos (`5fbca26`, 2026-11-27). Las rutas `/.well-known` responden 404 en JSON en *Production*. Aun así, `claude mcp list` seguía con «JSON Parse error». El log de `claude --debug` mostró la causa: sin metadatos, el SDK hace `POST /register` en la raíz, y el proxy lo mandaba al login. Arreglo:
+  - `/register` como ruta pública exacta (`app/register/route.ts`), con el mismo 404 en JSON;
+  - `register`, `authorize`, `token` y `oauth` en `SLUGS_RESERVADOS`;
+  - migración **`0021_slugs_oauth`**, que reemplaza el check de la 0020 con 30 slugs. Ninguna organización los usaba; se probó con rollback en producción y su verificación da 4/4 solo después de aplicarla.
+  - 1925 pruebas y Biome en verde.
+- [x] `0021` aplicada (2026-11-27, 11:25 UTC, con el OK del usuario). Verificación 4/4; `db:tipos` sin cambios; la app sigue respondiendo.
+- [ ] Deploy de `/register` y nuevo `claude mcp list`, para ver el error del servidor sin clave. Luego, limpieza: revocar la clave de solo lectura y hacer `claude mcp remove boleteame` y `claude mcp remove boleteame-sin-clave`. Después, limpieza: revocar la clave de solo lectura y hacer `claude mcp remove boleteame` y `claude mcp remove boleteame-sin-clave`.
 - [x] Claves de prueba de M6/M7 revocadas por el usuario el 2026-11-26: «API Key 2» a las 22:18:37 UTC y «API Key 1» a las 22:18:40 UTC. Verificado en `api_keys.revocada_en`.
 
 ### Fase 14 — Facturas y demás DTE (posterior al lanzamiento)

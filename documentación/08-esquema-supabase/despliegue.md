@@ -880,6 +880,33 @@ en vez de 39; `expira_en` en la nota 12) y ya se corrigieron.
   from logs where source = 'edge_logs' group by dia order by dia
   ```
 
+### Fase 15: migración 0021
+
+`0021_slugs_oauth` reemplaza el check `organizaciones_slug_no_reservado` (drop + add), con
+la misma lista de la 0020 más `register`, `authorize`, `token` y `oauth` (30 slugs, igual
+que `SLUGS_RESERVADOS`).
+
+- **Por qué:** `/register` es una ruta de primer nivel desde la Fase 15
+  (`app/register/route.ts`). Un cliente MCP sin clave intenta ahí el registro dinámico de
+  OAuth tras el 401 de `/api/mcp`, y la ruta responde 404 en JSON. `authorize`, `token` y
+  `oauth` quedan reservados para el OAuth de D9.
+- **Antes de escribirla:** ninguna organización usaba esos slugs (2026-11-27).
+- **Prueba con rollback en producción (2026-11-27):** un bloque `do` aplicó la 0021, comprobó
+  el check y terminó con una excepción a propósito, que deshizo todo. Dentro del bloque, el
+  check quedó validado con 30 slugs y `update … set slug = 'register'` falló con 23514.
+  Después, la base seguía con los 26 slugs y `servicio` sin cambios.
+- **Verificación** `supabase/verificaciones/0021_slugs_oauth.sql`, 4 comprobaciones. Antes
+  de migrar solo la 2 sale true.
+- **`--dry-run`:** solo `0021_slugs_oauth.sql`.
+- **Orden:** la ruta funciona sin la migración, porque la migración solo impide crear una
+  organización con esos slugs. Se aplica antes del deploy para que la base y
+  `SLUGS_RESERVADOS` no queden distintas.
+- **Aplicada el 2026-11-27 a las 11:25 UTC**, con el OK del usuario y antes del deploy, con
+  `pnpm exec supabase db push --remote=rbrntkztzijaxsnpgpqn --yes`. Verificación **4/4**
+  (check validado con 30 slugs, comentario «Migraciones 0020 y 0021», 0021 registrada).
+  `pnpm db:tipos` no cambió nada y la app sigue respondiendo (`/` 200, `/api/mcp` sin clave
+  401).
+
 ## Requisitos del proyecto
 
 - Postgres 17 (`supabase/config.toml` declara `major_version = 17`).

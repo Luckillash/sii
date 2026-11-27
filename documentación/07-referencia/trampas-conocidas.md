@@ -1380,7 +1380,11 @@ de M0–M4 terminado y verificado en local; falta el deploy (M6) y el criterio e
   devuelven HTML, `claude mcp list` muestra «JSON Parse error: Unrecognized token '<'», un
   error que no dice que falta la clave (verificado el 2026-11-26 con un servidor agregado sin
   `--header`). Por eso responden 404 en JSON con la explicación. No hay que borrarlas ni
-  dejar que una ruta nueva las tape.
+  dejar que una ruta nueva las tape. Con los metadatos en 404, el SDK sigue con `POST
+  /register` en la raíz (registro dinámico), así que `/register` también tiene que responder
+  JSON. Es una ruta pública exacta con slug reservado (0021). La causa se ve con `claude
+  --debug mcp list` y el log de `~/.claude/debug/`: «Returning cached discovery state
+  (authServer: …)» y «No client info found».
 - **Claude Code solo le pasa `structuredContent` al modelo.** Si un resultado trae
   `structuredContent`, los bloques de texto no llegan al modelo; en los errores sí. Todo aviso
   que el modelo deba ver tiene que ir también en `structuredContent` (`avisos_mcp`). Una

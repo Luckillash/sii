@@ -144,6 +144,14 @@ Todos los módulos de `server/mcp/` llevan `server-only`. `/api` ya es prefijo p
     `{ error: 'not_found', error_description }`, y el texto explica que se usa una API key
     en `Authorization: Bearer` (`respuestaSinOAuth` en `server/mcp/index.ts`).
   - El resto de `/.well-known/*` sigue con la 404 normal.
+  - **`/register` también.** Con los metadatos en 404 seguía el «JSON Parse error». El log
+    de Claude Code (`claude --debug mcp list`, 2026-11-27) mostró por qué: sin metadatos,
+    el SDK toma la raíz como servidor de autorización («authServer:
+    https://boleteame.dev/») y hace `POST /register` (registro dinámico, RFC 7591). El
+    proxy lo redirigía al login (HTML). Ahora `/register` es una ruta pública exacta
+    (`app/register/route.ts`) con el mismo 404 en JSON. Su slug, junto con `authorize`,
+    `token` y `oauth`, quedó reservado en `SLUGS_RESERVADOS` y en la base (migración
+    `0021_slugs_oauth`).
   - `.well-known` está fuera de `SLUGS_RESERVADOS`, porque `PATRON_SLUG` no admite el punto
     inicial.
 

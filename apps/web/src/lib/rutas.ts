@@ -30,6 +30,9 @@ const PUBLICAS_EXACTAS = new Set([
   '/twitter-image',
   '/icon',
   '/apple-icon',
+  // Registro dinámico de clientes OAuth (Fase 15): un cliente MCP sin clave lo intenta tras
+  // el 401 de `/api/mcp`; responde 404 en JSON (`app/register/route.ts`), no el login.
+  '/register',
 ]);
 
 /**
@@ -90,6 +93,12 @@ export const SLUGS_RESERVADOS: ReadonlySet<string> = new Set([
   'admin',
   'cuenta',
   'configuracion',
+  // OAuth (Fase 15, migración 0021): `/register` existe (404 en JSON para los clientes MCP
+  // que buscan OAuth); `authorize`, `token` y `oauth` quedan para el OAuth 2.1 de D9.
+  'register',
+  'authorize',
+  'token',
+  'oauth',
 ]);
 
 /** Con sesión, estas pantallas sobran: se va a `siguiente` o a `/bienvenida`. */
